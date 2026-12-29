@@ -118,6 +118,8 @@ textarea.pastebox:focus { border-color: var(--green); background: var(--tint); }
 .panel-rows .grid:has(.c-price) { min-width: 850px; }
 .panel-rows .grid:has(.c-ref):has(.c-price) { min-width: 990px; }
 .grid th { background: var(--green); color: #fff; text-align: left; padding: 5px 8px; }
+.grid th .icon { color: #fff; }
+.grid th .icon:hover { background: var(--green-deep); color: #fff; }
 .grid td { border: 1px solid var(--line); padding: 0; vertical-align: middle; }
 .grid td :is(input, textarea, select) { border: 0; border-radius: 0; background: transparent; padding: 5px 7px; display: block; resize: none; }
 .grid td :is(input, textarea, select):focus { outline: 2px solid var(--green); outline-offset: -2px; background: #fff; }
