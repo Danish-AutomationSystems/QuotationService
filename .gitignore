@@ -1,0 +1,20 @@
+node_modules/
+dist/
+*.log
+.env
+.env.*
+.vscode/
+.idea/
+
+# Company inputs: costing sheets, customer quotations, meeting notes. Never commit.
+*.zip
+*.rar
+*.xlsx
+*.xls
+*.xlsm
+*.docx
+*.pdf
+Configurable_BOM_and_Price_Display_Discussion.txt
+
+# Local AWS tooling, not part of the app
+AmplifyTools/
