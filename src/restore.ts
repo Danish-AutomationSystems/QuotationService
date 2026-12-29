@@ -1,7 +1,7 @@
 import { defaultBody, newQuote, withAutomation } from './defaults'
 import {
-  newLine, newRow, newTable, newTerm, uid,
-  type Body, type Picture, type PriceMode, type Quote, type RowKind, type SolutionKey,
+  newRow, newTable, newTerm, uid,
+  type Body, type Picture, type Quote, type RowKind, type SolutionKey,
 } from './model'
 
 // Saved drafts and quote files are untrusted: every value is type checked and rebuilt,
@@ -24,7 +24,6 @@ const list = <T>(v: unknown, item: (raw: unknown) => T, fallback: T[]) =>
   Array.isArray(v) ? v.filter((x) => typeof x === 'object' && x !== null).map(item) : fallback
 
 const withId = <T extends { id: string }>(item: T): T => ({ ...item, id: item.id || uid() })
-const line = (v: unknown) => withId(texts(v, newLine()))
 const term = (v: unknown) => withId(texts(v, newTerm()))
 
 const row = (v: unknown) => {
@@ -48,8 +47,8 @@ function pictures(v: unknown): Picture[] {
 
 function restoreBody(value: unknown, fallback: Body): Body {
   const raw = obj(value)
-  const text = (key: 'title' | 'subtitle' | 'subject' | 'bomIntro' | 'totalOverride') => str(raw[key], fallback[key])
-  const flag = (key: 'automation' | 'showRef' | 'combined' | 'optionalOn' | 'solutionOn') => bool(raw[key], fallback[key])
+  const text = (key: 'title' | 'subtitle' | 'subject' | 'bomIntro' | 'grandTotal') => str(raw[key], fallback[key])
+  const flag = (key: 'automation' | 'showRef' | 'combined' | 'grandTotalOn' | 'solutionOn') => bool(raw[key], fallback[key])
   const strings = (key: 'notes' | 'inclusions' | 'exclusions' | 'customerScope') => {
     const v = raw[key]
     return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : fallback[key]
@@ -67,12 +66,11 @@ function restoreBody(value: unknown, fallback: Body): Body {
     tables: list(raw.tables, table, fallback.tables),
     showRef: flag('showRef'),
     combined: flag('combined'),
-    priceMode: oneOf<PriceMode>(raw.priceMode, ['each', 'total', 'package'], fallback.priceMode),
-    packageLine: withId(texts(raw.packageLine, fallback.packageLine)),
-    extras: list(raw.extras, line, fallback.extras),
-    totalOverride: text('totalOverride'),
-    optionalOn: flag('optionalOn'),
-    optional: list(raw.optional, line, fallback.optional),
+    priceTable: Array.isArray(raw.priceTable)
+      ? raw.priceTable.filter(Array.isArray).map((r: unknown[]) => r.map((c) => str(c, '')))
+      : fallback.priceTable,
+    grandTotalOn: flag('grandTotalOn'),
+    grandTotal: text('grandTotal'),
     notes: strings('notes'),
     inclusions: strings('inclusions'),
     exclusions: strings('exclusions'),

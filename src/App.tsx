@@ -136,12 +136,7 @@ export default function App({ saved }: { saved: Quote | null }) {
       if (!window.confirm(`Open ${file.name}? It replaces the quotation now on this device.`)) return
       setQuote(opened)
       setSession((s) => s + 1)
-      const body = opened.bodies[opened.type]
-      const fixed = opened.type === 'panels' && body.priceMode === 'total' && body.totalOverride
-      setMessage({
-        opened: true,
-        text: `Opened ${file.name}.${fixed ? ' The grand total is fixed as it was sent; clear it in the price bid to add up prices again.' : ''}`,
-      })
+      setMessage({ opened: true, text: `Opened ${file.name}.` })
     } catch (error) {
       console.error(error)
       setMessage({ error: true, text: error instanceof Error ? error.message : 'That file could not be opened.' })

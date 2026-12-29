@@ -1,6 +1,6 @@
 import {
-  formatDate, formatInr, grandTotal, isCombined, lineAmount, priceLines, priceModeOf, refIsComplete,
-  tableAmount, type BomTable, type Picture, type PriceLine, type Quote, type SolutionKey,
+  formatDate, isCombined, refIsComplete,
+  type BomTable, type Body, type Picture, type Quote, type SolutionKey,
 } from './model'
 
 /** One description of the document, drawn by the preview, the Word export and the PDF export. */
@@ -69,7 +69,6 @@ export const SOLUTION_PARTS: [SolutionKey, string][] = [
 ]
 
 const blank = (value: string, placeholder: string) => value.trim() || `[ ${placeholder} ]`
-const money = (value: number | null) => (value === null ? '[ Amount ]' : formatInr(value))
 
 const text = (value: string, options: Partial<Run> & { size?: number; before?: number; after?: number; keepNext?: boolean } = {}): Block => {
   const { size = 21, before, after = 120, keepNext, ...run } = options
@@ -87,72 +86,55 @@ function columns(defs: ([string, number, Align] | false)[]) {
   }))
 }
 
-function bomTable(table: BomTable, showRef: boolean, priced: boolean): Block {
+function bomTable(table: BomTable, showRef: boolean): Block {
   const pick = (cells: (string | false)[]) => cells.filter((c) => c !== false)
-  const rows: TableRow[] = table.rows.map((r) => {
-    if (r.kind === 'section') return { style: 'section', cells: [r.sr ? `${r.sr}.   ${r.desc}` : r.desc] }
-    const item = r.kind === 'item'
-    return {
-      style: r.kind,
-      cells: pick([
-        r.sr, showRef && r.ref, r.desc, r.qty, r.make,
-        priced && (item ? money(lineAmount('1', r.unit)) : ''),
-        priced && (item ? money(lineAmount(r.qty, r.unit)) : ''),
-      ]),
-    }
-  })
-  if (!rows.length) rows.push({ style: 'item', cells: pick(['', showRef && '', '[ Bill of material ]', '', '', priced && '', priced && '']) })
+  const rows: TableRow[] = table.rows.map((r) => r.kind === 'section'
+    ? { style: 'section', cells: [r.sr ? `${r.sr}.   ${r.desc}` : r.desc] }
+    : { style: r.kind, cells: pick([r.sr, showRef && r.ref, r.desc, r.qty, r.make]) })
+  if (!rows.length) rows.push({ style: 'item', cells: pick(['', showRef && '', '[ Bill of material ]', '', '']) })
   return {
     type: 'table',
     columns: columns([
-      ['Sr.', priced ? 620 : 780, 'center'],
-      showRef && ['Product Reference', priced ? 1650 : 1900, 'left'],
+      ['Sr.', 780, 'center'],
+      showRef && ['Product Reference', 1900, 'left'],
       ['Description', 0, 'left'],
-      ['Qty', priced ? 700 : 783, 'center'],
-      ['Make', priced ? 1250 : showRef ? 1900 : 2552, 'left'],
-      priced && ['Unit Price (INR)', 1250, 'right'],
-      priced && ['Amount (INR)', 1300, 'right'],
+      ['Qty', 783, 'center'],
+      ['Make', showRef ? 1900 : 2552, 'left'],
     ]),
     rows,
   }
 }
 
-function totalRow(label: string, amount: string, width: number): TableRow {
-  const cells = Array<string>(width).fill('')
-  cells[1] = label
-  cells[width - 1] = amount
-  return { style: 'total', cells }
-}
-
-function priceTable(lines: PriceLine[], showPrices: boolean, total: number | null | undefined): Block {
-  const rows: TableRow[] = lines.map((l, i) => ({
-    style: 'item',
-    cells: [
-      String(i + 1), blank(l.desc, 'Description'), blank(l.qty, 'Qty'),
-      ...(showPrices ? [money(lineAmount('1', l.unit)), money(lineAmount(l.qty, l.unit))] : []),
-    ],
-  }))
-  // Without price columns the total needs room of its own, so it takes the last column.
-  if (total !== undefined) rows.push(totalRow('Grand Total (INR)', money(total), showPrices ? 5 : 3))
-  return {
-    type: 'table',
-    columns: columns([
-      ['Sr.', 700, 'center'],
-      ['Description', 0, 'left'],
-      ['Qty', showPrices ? 900 : 1700, showPrices ? 'center' : 'right'],
-      showPrices && ['Unit Price (INR)', 1600, 'right'],
-      showPrices && ['Amount (INR)', 1700, 'right'],
-    ]),
-    rows,
+/** The pasted table, unchanged, in the company styling. Widths and alignment follow the content. */
+function priceTable({ priceTable: pasted, grandTotalOn, grandTotal }: Body): Block {
+  const source = pasted.length ? pasted : [['Description', 'Amount'], ['[ Paste the price table ]', '']]
+  const count = Math.max(2, ...source.map((r) => r.length))
+  const full = source.map((r) => Array.from({ length: count }, (_, i) => r[i] ?? ''))
+  const [head, ...body] = full
+  const weights = head.map((_, i) => Math.min(40, Math.max(5, ...full.map((r) => r[i].length))))
+  const sum = weights.reduce((a, b) => a + b, 0)
+  const widths = weights.map((w) => Math.floor((PAGE_WIDTH * w) / sum))
+  const widest = weights.indexOf(Math.max(...weights))
+  widths[widest] += PAGE_WIDTH - widths.reduce((a, b) => a + b, 0)
+  const align = (i: number): Align => {
+    const values = body.map((r) => r[i]).filter(Boolean)
+    if (!values.length || !values.every((v) => /^[₹\s\d,.%/-]+$/.test(v))) return 'left'
+    return values.every((v) => v.length <= 4) ? 'center' : 'right'
   }
+  const rows: TableRow[] = body.map((cells) => ({ style: cells.some((c) => /^(grand |sub ?)?total\b/i.test(c)) ? 'total' : 'item', cells }))
+  if (grandTotalOn) {
+    const cells = Array<string>(count).fill('')
+    cells[Math.min(1, count - 2)] = 'Grand Total (INR)'
+    cells[count - 1] = blank(grandTotal, 'Amount')
+    rows.push({ style: 'total', cells })
+  }
+  return { type: 'table', columns: head.map((title, i) => ({ title, width: widths[i], align: align(i) })), rows }
 }
 
 export function buildDocument(quote: Quote): Block[] {
   const { type, customer: c } = quote
   const body = quote.bodies[type]
   const combined = isCombined(type, body)
-  const mode = priceModeOf(type, body)
-  const total = grandTotal(type, body)
   const { green, slate } = COLORS
 
   const name = blank(c.name, 'Customer Name')
@@ -245,26 +227,17 @@ export function buildDocument(quote: Quote): Block[] {
 
   blocks.push(annexure(0))
   if (body.bomIntro.trim()) blocks.push(text(body.bomIntro.trim(), { italic: true, color: slate, after: 160 }))
-  const tables = body.tables.length ? body.tables : [{ id: '', title: '', qty: '1', unit: '', rows: [] }]
-  tables.forEach((t, i) => {
-    const title = t.title.trim() || (type !== 'product' ? '[ Panel name ]' : '')
-    if (title) {
-      blocks.push(text(tables.length > 1 || type !== 'product' ? `${i + 1}.  ${title}` : title, { bold: true, before: 160, after: 80, keepNext: true }))
-    } else if (i) blocks.push({ type: 'gap', after: 160 })
-    const table = bomTable(t, body.showRef, combined)
-    if (combined && table.type === 'table') {
-      const width = table.columns.length
-      const place = body.showRef ? 2 : 1
-      const row = (label: string, value: number | null) => {
-        const r = totalRow('', money(value), width)
-        r.cells[place] = label
-        return r
-      }
-      if (tables.length > 1) table.rows.push(row('Total (INR)', t.rows.length ? tableAmount(t) : null))
-      if (i === tables.length - 1) table.rows.push(row('Grand Total (INR)', total))
-    }
-    blocks.push(table)
-  })
+  if (combined) blocks.push(priceTable(body))
+  else {
+    const tables = body.tables.length ? body.tables : [{ id: '', title: '', rows: [] }]
+    tables.forEach((t, i) => {
+      const title = t.title.trim() || (type !== 'product' ? '[ Panel name ]' : '')
+      if (title) {
+        blocks.push(text(tables.length > 1 || type !== 'product' ? `${i + 1}.  ${title}` : title, { bold: true, before: 160, after: 80, keepNext: true }))
+      } else if (i) blocks.push({ type: 'gap', after: 160 })
+      blocks.push(bomTable(t, body.showRef))
+    })
+  }
   const notes = bullets(body.notes)
   if (notes.length) blocks.push({ type: 'gap', after: 120 }, text('Note:', { bold: true, after: 60, keepNext: true }), ...notes)
 
@@ -283,15 +256,7 @@ export function buildDocument(quote: Quote): Block[] {
     }
   }
 
-  if (!combined) blocks.push(annexure(1), priceTable(priceLines(type, body), mode !== 'total', total))
-  if (body.optionalOn && body.optional.length) {
-    blocks.push(
-      { type: 'gap', after: 160 },
-      text('Optional prices', { bold: true, size: 24, after: 100, keepNext: true }),
-      text('The items below are optional and are not included in the grand total.', { italic: true, color: slate }),
-      priceTable(body.optional, true, undefined),
-    )
-  }
+  if (!combined) blocks.push(annexure(1), priceTable(body))
 
   blocks.push(
     annexure(annexures.length - 1),

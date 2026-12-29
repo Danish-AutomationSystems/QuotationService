@@ -1,7 +1,7 @@
 import { memo, useCallback, useState } from 'react'
 import type { SetBody } from '../App'
 import {
-  formatInr, isCombined, itemRows, lineAmount, newRow, newTable, sumAmounts, tableAmount,
+  isCombined, itemRows, newRow, newTable,
   type Body, type BomRow, type BomTable, type QuoteType, type RowKind,
 } from '../model'
 import type { ParsedRows } from '../parse'
@@ -26,38 +26,15 @@ export function BomSection({ type, body, setBody }: { type: QuoteType; body: Bod
   }, [setBody])
 
   function pasted(parsed: ParsedRows) {
-    setBody((b) => ({ tables: [...b.tables, ...parsed.tables], extras: [...b.extras, ...parsed.loose] }))
+    setBody((b) => ({ tables: [...b.tables, ...parsed.tables] }))
     const rows = parsed.tables.reduce((n, t) => n + itemRows(t).length, 0)
-    setNotes([
-      `Added ${plural(rows, 'item')} in ${plural(parsed.tables.length, word)}.`,
-      ...(parsed.hasCosting ? ['The pasted table has a discount or cost column, so its rates were left out.'] : []),
-      ...(combined && parsed.mismatches ? [`${plural(parsed.mismatches, 'row')} had an amount different from quantity × unit price. The amount is now worked out from the unit price; check those rows.`] : []),
-    ])
+    setNotes([`Added ${plural(rows, 'item')} in ${plural(parsed.tables.length, word)}.`])
   }
 
   function imported(data: SheetImport, mode: 'replace' | 'add') {
-    const replace = mode === 'replace'
-    const priced = data.priceSource !== null
-    const total = sumAmounts(data.tables.map((t) => lineAmount(t.qty, t.unit)))
-    setBody((b) => {
-      const known = new Set(data.loose.map((l) => l.desc))
-      return {
-        tables: replace ? data.tables : [...b.tables, ...data.tables],
-        extras: [...b.extras.filter((l) => !known.has(l.desc)), ...data.loose],
-        // A package price or typed total belongs to the old bill of material.
-        packageLine: { ...b.packageLine, unit: replace && total !== null ? String(total) : '' },
-        totalOverride: '',
-      }
-    })
+    setBody((b) => ({ tables: mode === 'replace' ? data.tables : [...b.tables, ...data.tables] }))
     const items = data.tables.reduce((n, t) => n + itemRows(t).length, 0)
-    const unpriced = data.tables.filter((t) => !t.unit).length
-    setNotes([
-      `Read ${plural(data.tables.length, word)} with ${plural(items, 'item')} from ${data.sheet}.`,
-      priced
-        ? `Prices are the selling prices in ${data.priceSource!.sheet}, after the ${data.priceSource!.margins.join('% / ')}% margin.${unpriced ? ` ${plural(unpriced, word)} had no match there and need a price.` : ''}`
-        : 'No selling prices were found for this sheet, so type them in the price bid.',
-      ...data.loose.map((l) => `${l.desc} was listed below the ${word}s, so it is a separate line in the price bid. ${l.unit ? `Check its price: ₹${formatInr(Number(l.unit))}.` : 'It needs a price.'}`),
-    ])
+    setNotes([`Read ${plural(data.tables.length, word)} with ${plural(items, 'item')} from ${data.sheet}. Paste the prices in the price section.`])
   }
 
   return (
@@ -67,15 +44,16 @@ export function BomSection({ type, body, setBody }: { type: QuoteType; body: Bod
           label="Where prices go" name="combined" value={body.combined ? 'combined' : 'separate'}
           onChange={(v) => setBody(() => ({ combined: v === 'combined' }))}
           options={[
-            { value: 'separate', label: 'Separate price bid', hint: 'One package price in its own section' },
-            { value: 'combined', label: 'In the bill of material', hint: 'Unit price and amount on every line' },
+            { value: 'separate', label: 'Separate price bid', hint: 'Bill of material here, price table in its own section' },
+            { value: 'combined', label: 'In one table', hint: 'The pasted price table is also the bill of material' },
           ]}
         />
       )}
+      {combined ? <p className="hint">Paste the table with prices in the price section below.</p> : <>
       <Toggle label="Show product reference numbers" checked={body.showRef} onChange={(showRef) => setBody(() => ({ showRef }))} />
 
       <ExcelImport hasTables={body.tables.length > 0} onImport={imported} />
-      <PasteBox label={`Click here and press Ctrl+V to paste ${panels ? 'a panel' : 'a table'} from Excel or Word`} prices={combined} onParsed={pasted} />
+      <PasteBox label={`Click here and press Ctrl+V to paste ${panels ? 'a panel' : 'a table'} from Excel or Word`} onParsed={pasted} />
       {notes.length > 0 && (
         <div className="notice" role="status">
           {notes.map((n) => <p key={n}>{n}</p>)}
@@ -84,13 +62,14 @@ export function BomSection({ type, body, setBody }: { type: QuoteType; body: Bod
 
       {body.tables.map((t, i) => (
         <TableEditor
-          key={t.id} table={t} index={i} panels={panels} showRef={body.showRef} combined={combined}
+          key={t.id} table={t} index={i} panels={panels} showRef={body.showRef}
           startOpen={body.tables.length === 1} update={updateTable} remove={removeTable}
         />
       ))}
       <button type="button" className="quiet" onClick={() => setBody((b) => ({ tables: [...b.tables, newTable({ rows: [newRow({ sr: '1' })] })] }))}>
         Add empty {word}
       </button>
+      </>}
       <Field label="Line above the bill of material" value={body.bomIntro} onChange={(bomIntro) => setBody(() => ({ bomIntro }))} wide />
     </Section>
   )
@@ -101,13 +80,12 @@ interface TableEditorProps {
   index: number
   panels: boolean
   showRef: boolean
-  combined: boolean
   startOpen: boolean
   update: (id: string, change: (table: BomTable) => Partial<BomTable>) => void
   remove: (table: BomTable) => void
 }
 
-const TableEditor = memo(function TableEditor({ table, index, panels, showRef, combined, startOpen, update, remove }: TableEditorProps) {
+const TableEditor = memo(function TableEditor({ table, index, panels, showRef, startOpen, update, remove }: TableEditorProps) {
   const [open, setOpen] = useState(startOpen)
   const editRow = (id: string, change: Partial<BomRow>) =>
     update(table.id, (t) => ({ rows: t.rows.map((r) => (r.id === id ? { ...r, ...change } : r)) }))
@@ -117,7 +95,6 @@ const TableEditor = memo(function TableEditor({ table, index, panels, showRef, c
     const sr = !before || before.kind !== 'item' ? '1' : /^\d+$/.test(before.sr) ? String(Number(before.sr) + 1) : ''
     return { rows: [...t.rows.slice(0, at), newRow({ sr }), ...t.rows.slice(at)] }
   })
-  const total = combined ? tableAmount(table) : null
   const name = panels ? 'Panel name' : 'Table name (optional)'
 
   return (
@@ -126,7 +103,7 @@ const TableEditor = memo(function TableEditor({ table, index, panels, showRef, c
         <button type="button" className="icon" aria-expanded={open} aria-label={open ? 'Hide rows' : 'Show rows'} onClick={() => setOpen(!open)}>{open ? '▾' : '▸'}</button>
         <span className="panel-no">{index + 1}</span>
         <textarea rows={1} aria-label={name} placeholder={name} value={table.title} onChange={(e) => update(table.id, () => ({ title: e.target.value }))} />
-        <span className="hint">{plural(itemRows(table).length, 'item')}{total !== null && `, ₹${formatInr(total)}`}</span>
+        <span className="hint">{plural(itemRows(table).length, 'item')}</span>
         <button type="button" className="quiet" onClick={() => remove(table)}>Remove</button>
       </div>
       {open && (
@@ -137,15 +114,13 @@ const TableEditor = memo(function TableEditor({ table, index, panels, showRef, c
                 <th className="c-kind">Row</th><th className="c-sr">Sr.</th>
                 {showRef && <th className="c-ref">Reference</th>}
                 <th>Description</th><th className="c-qty">Qty</th><th className="c-make">Make</th>
-                {combined && <><th className="c-price num">Unit price</th><th className="c-price num">Amount</th></>}
                 <th className="c-act2"><span className="sr-only">Actions</span></th>
               </tr>
             </thead>
             <tbody>
               {table.rows.map((r) => {
-                const amount = lineAmount(r.qty, r.unit)
-                const text = (field: 'sr' | 'ref' | 'qty' | 'unit', label: string, className?: string) => (
-                  <td><input aria-label={label} className={className} value={r[field]} onChange={(e) => editRow(r.id, { [field]: e.target.value })} /></td>
+                const text = (field: 'sr' | 'ref' | 'qty', label: string) => (
+                  <td><input aria-label={label} value={r[field]} onChange={(e) => editRow(r.id, { [field]: e.target.value })} /></td>
                 )
                 return (
                   <tr key={r.id} className={`kind-${r.kind}`}>
@@ -157,13 +132,10 @@ const TableEditor = memo(function TableEditor({ table, index, panels, showRef, c
                     {text('sr', 'Serial number')}
                     {showRef && text('ref', 'Reference')}
                     <td><textarea aria-label="Description" rows={1} value={r.desc} onChange={(e) => editRow(r.id, { desc: e.target.value })} /></td>
-                    {r.kind === 'section' ? <td colSpan={combined ? 4 : 2} /> : (
+                    {r.kind === 'section' ? <td colSpan={2} /> : (
                       <>
                         {text('qty', 'Quantity')}
                         <td><textarea aria-label="Make" rows={1} value={r.make} onChange={(e) => editRow(r.id, { make: e.target.value })} /></td>
-                        {combined && (r.kind === 'item'
-                          ? <>{text('unit', 'Unit price', 'num')}<td className="num readonly">{amount === null ? '' : formatInr(amount)}</td></>
-                          : <td colSpan={2} />)}
                       </>
                     )}
                     <td className="rowacts">

@@ -1,7 +1,7 @@
 import { newQuote } from './defaults'
 import {
-  formatDate, grandTotal, isCombined, parseNumber, priceLines, priceModeOf,
-  type Body, type BomRow, type PriceLine, type Quote, type SolutionPart,
+  formatDate, isCombined,
+  type Body, type BomRow, type Quote, type SolutionPart,
 } from './model'
 
 /** Saved quote files, and the quote data carried invisibly by the exported Word and PDF. */
@@ -27,24 +27,13 @@ export function shareable(quote: Quote): Quote {
   }
 }
 
-/** A printed price as a bare number, so that no words typed around it travel along. */
-const price = (text: string) => String(parseNumber(text) ?? '')
-
 function shareableBody(quote: Quote): Body {
   const { type } = quote
   const body = quote.bodies[type]
   const blank = newQuote(type).bodies[type]
   const panels = type === 'panels'
   const combined = isCombined(type, body)
-  const mode = priceModeOf(type, body)
-  const total = !combined && mode === 'total' ? grandTotal(type, body) : null
-  const showPrices = mode !== 'total'
 
-  const line = (l: PriceLine): PriceLine => ({
-    id: l.id, desc: l.desc, qty: l.qty,
-    // An extra line with a price but no description is printed, so it must not become empty.
-    unit: (showPrices && price(l.unit)) || (!l.desc.trim() && l.unit.trim() ? '-' : ''),
-  })
   const row = (r: BomRow): BomRow => {
     const section = r.kind === 'section'
     return {
@@ -52,19 +41,14 @@ function shareableBody(quote: Quote): Body {
       ref: !section && body.showRef ? r.ref : '',
       qty: section ? '' : r.qty,
       make: section ? '' : r.make,
-      unit: combined && r.kind === 'item' ? price(r.unit) : '',
     }
   }
-  // Panel prices are printed only when each panel, or the grand total alone, is listed.
-  const tablesListed = !combined && mode !== 'package'
   const solutionShown = panels && body.automation && body.solutionOn
     && Object.values(body.solution).some((p) => p.text.trim() || p.pictures.length)
   const part = ({ text, pictures }: SolutionPart): SolutionPart => ({
     text, pictures: pictures.map(({ id, src, width, height }) => ({ id, src, width, height })),
   })
   const listed = (items: string[]) => items.filter((i) => i.trim())
-  const optionalShown = body.optionalOn && body.optional.length > 0
-  const usesPackageLine = !combined && mode === 'package'
 
   return {
     title: body.title,
@@ -72,24 +56,13 @@ function shareableBody(quote: Quote): Body {
     subject: body.subject,
     automation: panels && body.automation,
     bomIntro: body.bomIntro,
-    tables: body.tables.map((t) => ({
-      id: t.id,
-      title: t.title,
-      qty: tablesListed ? t.qty : '1',
-      unit: tablesListed && showPrices ? price(t.unit) : '',
-      rows: t.rows.map(row),
-    })),
+    // With prices in the same table, the pasted table is the whole bill of material.
+    tables: combined ? [] : body.tables.map((t) => ({ id: t.id, title: t.title, rows: t.rows.map(row) })),
     showRef: body.showRef,
     combined,
-    priceMode: panels ? body.priceMode : blank.priceMode,
-    packageLine: usesPackageLine ? line(body.packageLine) : blank.packageLine,
-    // priceLines has already dropped the empty extras; they follow the package line or the tables.
-    extras: combined ? [] : priceLines(type, body).slice(mode === 'package' ? 1 : body.tables.length).map(line),
-    totalOverride: total === null ? '' : String(total),
-    optionalOn: optionalShown,
-    optional: optionalShown
-      ? body.optional.map((l) => ({ id: l.id, desc: l.desc, qty: l.qty, unit: price(l.unit) }))
-      : [],
+    priceTable: body.priceTable.map((r) => [...r]),
+    grandTotalOn: body.grandTotalOn,
+    grandTotal: body.grandTotalOn ? body.grandTotal : '',
     notes: listed(body.notes),
     inclusions: panels ? listed(body.inclusions) : blank.inclusions,
     exclusions: panels ? listed(body.exclusions) : blank.exclusions,

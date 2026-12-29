@@ -5,7 +5,7 @@ import { newQuote } from './defaults'
 import { buildDocument } from './document'
 import { exportDocx } from './exportDocx'
 import { exportPdf } from './exportPdf'
-import { newLine, newRow, newTable, type Body, type PriceMode, type Quote, type QuoteType } from './model'
+import { newRow, newTable, type Body, type Quote, type QuoteType } from './model'
 import { encodeQuote, readQuoteFile, shareable } from './quoteFile'
 
 const PIXEL = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhWpEsQAAAABJRU5ErkJggg=='
@@ -16,21 +16,19 @@ function quote(type: QuoteType, change: Partial<Body> = {}): Quote {
   q.customer = { ...q.customer, name: 'Acme ₹ कंपनी', ref: 'AS/RJS/K123' }
   for (const other of Object.values(q.bodies)) other.title = 'HIDDEN-other-type'
   const table = (title: string) => newTable({
-    title, qty: '2', unit: '1000 HIDDEN',
+    title,
     rows: [
-      newRow({ kind: 'section', sr: 'A', desc: 'Incomer', ref: 'HIDDEN-section', qty: 'HIDDEN-section', make: 'HIDDEN-section', unit: '7770001' }),
-      newRow({ kind: 'group', desc: 'Feeders', ref: 'REF-group', unit: '7770002' }),
-      newRow({ sr: '1', desc: 'ACB', ref: 'REF-1', qty: '3', make: 'Schneider', unit: '500' }),
+      newRow({ kind: 'section', sr: 'A', desc: 'Incomer', ref: 'HIDDEN-section', qty: 'HIDDEN-section', make: 'HIDDEN-section' }),
+      newRow({ kind: 'group', desc: 'Feeders', ref: 'REF-group' }),
+      newRow({ sr: '1', desc: 'ACB', ref: 'REF-1', qty: '3', make: 'Schneider' }),
     ],
   })
   q.bodies[type] = {
     ...q.bodies[type],
     title: 'Panels for Acme',
     tables: [table('P1'), table('P2')],
-    packageLine: newLine({ desc: 'Everything', qty: '1 lot', unit: '9000' }),
-    extras: [newLine({ desc: 'Cartage', unit: '250' }), newLine({ unit: 'HIDDEN-tbc' }), newLine({ qty: 'HIDDEN-empty' })],
-    totalOverride: 'HIDDEN-override',
-    optional: [newLine({ desc: 'Spare', unit: '40' })],
+    priceTable: [['Sr.', 'Description', 'Amount'], ['1', 'Panel set', '9,000']],
+    grandTotal: 'HIDDEN-total',
     solution: {
       requirement: { text: 'आवश्यकता ₹\n- one', pictures: [{ id: 'p', src: PIXEL, width: 1, height: 1 }] },
       solution: { text: 'Solution-text', pictures: [] },
@@ -47,43 +45,30 @@ function check(q: Quote, hidden: string[] = []) {
   const shared = shareable(q)
   expect(printed(shared)).toBe(printed(q))
   const json = JSON.stringify(shared)
-  for (const value of ['HIDDEN', '777000', ...hidden]) expect(json).not.toContain(value)
+  for (const value of ['HIDDEN', ...hidden]) expect(json).not.toContain(value)
   return shared.bodies[q.type]
 }
 
 describe('shareable', () => {
   it.each([false, true])('product, combined %s', (combined) => {
-    const body = check(
+    check(
       quote('product', { combined, inclusions: ['HIDDEN-scope'], automation: true, solutionOn: true }),
-      ['आवश्यकता', 'Solution-text', ...(combined ? ['Everything', 'Cartage', '9000'] : ['"500"'])],
+      ['आवश्यकता', 'Solution-text', ...(combined ? ['REF-1', 'ACB'] : [])],
     )
-    expect(body.tables[0].unit).toBe('')
   })
 
-  it.each<PriceMode>(['each', 'total', 'package'])('panels, %s', (priceMode) => {
-    const body = check(
-      quote('panels', { priceMode }),
-      ['"500"', 'Solution-text', ...(priceMode === 'total' ? ['9000', '"250"', '"1000"'] : []), ...(priceMode === 'package' ? ['"1000"'] : ['Everything'])],
-    )
-    expect(body.totalOverride).toBe('')
-  })
-
-  it('keeps only the grand total in total mode', () => {
-    const q = quote('panels', { priceMode: 'total', totalOverride: '₹ 5,00,000 HIDDEN', extras: [] })
-    check(q)
-    q.bodies.panels.totalOverride = '₹ 5,00,000'
-    expect(check(q, ['9000']).totalOverride).toBe('500000')
-    q.bodies.panels.totalOverride = ''
-    expect(check(q, ['"1000"']).totalOverride).toBe('4000')
+  it('carries a typed grand total only when it is switched on', () => {
+    expect(check(quote('panels', { grandTotalOn: true, grandTotal: '₹ 9,000/-' })).grandTotal).toBe('₹ 9,000/-')
+    expect(check(quote('panels')).grandTotal).toBe('')
   })
 
   it.each([false, true])('references %s', (showRef) => {
     check(quote('panels', { showRef }), showRef ? [] : ['REF-'])
   })
 
-  it.each([false, true])('solution %s, optional %s', (on) => {
-    const q = quote('panels', { automation: true, solutionOn: on, optionalOn: on })
-    check(q, on ? [] : ['Solution-text', PIXEL, 'Spare'])
+  it.each([false, true])('solution %s', (on) => {
+    const q = quote('panels', { automation: true, solutionOn: on })
+    check(q, on ? [] : ['Solution-text', PIXEL])
     expect(printed(shareable(q)).includes('Solution-text')).toBe(on)
   })
 

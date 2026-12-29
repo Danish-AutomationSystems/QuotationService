@@ -1,21 +1,14 @@
-import {
-  newLine, newRow, newTable, parseNumber,
-  type BomRow, type BomTable, type PriceLine, type RowKind,
-} from './model'
+import { newRow, newTable, parseNumber, type BomRow, type BomTable, type RowKind } from './model'
 
-export type Field = 'sr' | 'ref' | 'desc' | 'qty' | 'make' | 'unit' | 'amount'
+export type Field = 'sr' | 'ref' | 'desc' | 'qty' | 'make'
 export type ColumnMap = Partial<Record<Field, number>>
 
 export interface ParsedRows {
   tables: BomTable[]
-  /** Items listed under their own heading below the panels, outside any panel. */
-  loose: PriceLine[]
   /** False when no heading row was recognised and the columns must be chosen by hand. */
   recognised: boolean
-  /** True when discount or cost columns were seen, so rates were left out on purpose. */
-  hasCosting: boolean
-  /** Rows whose pasted amount differs from quantity x unit price. */
-  mismatches: number
+  /** Everything that may be missing or wrong in the bill of material, for the person to check. */
+  problems: string[]
 }
 
 const clean = (text: string) => text.replace(/\s+/g, ' ').trim()
@@ -27,32 +20,17 @@ const HEADERS: [Field, RegExp][] = [
   ['desc', /^(item|product|material)?(particulars?|descriptions?)(of.*)?$|^(material|itemname|productname)$/],
   ['qty', /^(total)?(qty|quantity|qnty)(nos|no|inno|innos)?$/],
   ['make', /^(make|brand|manufacturer)s?$/],
-  ['amount', /^(total|net)?(amount|value)(inr|rs)?$|^(totalprice|total)(inr|rs)?$/],
-  ['unit', /^(unit|net|selling)(price|rate)(inr|rs)?$/],
 ]
-const FALLBACK_UNIT = /^(rate|price)(inr|rs)?$/
-const COSTING = /^(dis|disc|discount)%?$|cost|^mrp$|^listprice|^lp$|margin/
 
-function readHeader(cells: string[]): { map: ColumnMap; costing: boolean } | null {
-  const keys = cells.map(key)
+function readHeader(cells: string[]): ColumnMap | null {
   const map: ColumnMap = {}
-  keys.forEach((k, i) => {
+  cells.map(key).forEach((k, i) => {
     const field = k && HEADERS.find(([f, re]) => map[f] === undefined && re.test(k))?.[0]
     if (field) map[field] = i
   })
-  if (map.unit === undefined) {
-    const i = keys.findIndex((k) => FALLBACK_UNIT.test(k))
-    if (i >= 0) map.unit = i
-  }
   if (map.desc === undefined) return null
   if (map.qty === undefined && map.sr === undefined && map.make === undefined) return null
-  const costing = keys.some((k) => COSTING.test(k))
-  // Rates that sit next to a discount are purchase costs. They must never reach a customer.
-  if (costing) {
-    delete map.unit
-    delete map.amount
-  }
-  return { map, costing }
+  return map
 }
 
 const filled = (cells: string[]) => cells.filter((c) => clean(c) !== '')
@@ -79,7 +57,7 @@ function kindOf(sr: string, qty: string, ref: string, make: string): RowKind {
   return 'item'
 }
 
-function readRow(cells: string[], map: ColumnMap): { row: BomRow; mismatch: boolean } | null {
+function readRow(cells: string[], map: ColumnMap): BomRow | null {
   const get = (f: Field) => (map[f] === undefined ? '' : clean(cells[map[f]!] ?? ''))
   let sr = get('sr')
   let desc = get('desc')
@@ -94,83 +72,92 @@ function readRow(cells: string[], map: ColumnMap): { row: BomRow; mismatch: bool
   if (isTotalText(desc) || isTotalText(sr)) return null
 
   const kind = kindOf(sr, qty, ref, make)
-  let unit = get('unit')
-  const amount = parseNumber(get('amount'))
-  const q = parseNumber(qty)
-  const u = parseNumber(unit)
-  if (u === null && amount !== null && q) unit = String(Math.round((amount / q) * 100) / 100)
-  const mismatch = u !== null && q !== null && amount !== null && Math.abs(u * q - amount) > 1
-  return {
-    row: newRow({ kind, sr: kind === 'section' ? sr.replace(/[.)]$/, '') : sr, ref, desc, qty, make, unit }),
-    mismatch,
-  }
+  return newRow({ kind, sr: kind === 'section' ? sr.replace(/[.)]$/, '') : sr, ref, desc, qty, make })
 }
 
-function readBlock(rows: string[][], map: ColumnMap) {
-  const parsed = rows.map((r) => readRow(r, map)).filter((r) => r !== null)
-  return { rows: parsed.map((p) => p.row), mismatches: parsed.filter((p) => p.mismatch).length }
+/** Names rows by number, shortening long lists. */
+const rowList = (numbers: number[]) =>
+  `${numbers.length === 1 ? 'row' : 'rows'} ${numbers.slice(0, 8).join(', ')}${numbers.length > 8 ? ` and ${numbers.length - 8} more` : ''}`
+
+/** A heading row the reader did not understand would silently mix or lose a panel. */
+const looksLikeHeading = (cells: string[]) =>
+  cells.some((c) => HEADERS[3][1].test(key(c))) && filled(cells).filter((c) => parseNumber(c) === null).length >= 3
+
+interface Found { rows: BomRow[]; lost: number[]; noQty: number[]; noDesc: number[]; errors: number[]; headings: number[] }
+const found = (): Found => ({ rows: [], lost: [], noQty: [], noDesc: [], errors: [], headings: [] })
+
+/** Reads the rows under one heading; offset is the sheet row number of the first one. */
+function readBlock(body: string[][], map: ColumnMap, offset: number, out = found()): Found {
+  body.forEach((cells, i) => {
+    const at = offset + i
+    if (!filled(cells).length) return
+    if (looksLikeHeading(cells)) return void out.headings.push(at)
+    const row = readRow(cells, map)
+    if (!row) {
+      const value = (f: Field) => (map[f] === undefined ? '' : clean(cells[map[f]!] ?? ''))
+      if ((value('qty') || value('make')) && !cells.some(isTotalText)) out.lost.push(at)
+      return
+    }
+    out.rows.push(row)
+    if ([row.sr, row.ref, row.desc, row.qty, row.make].some((v) => v.includes('#ERROR'))) out.errors.push(at)
+    if (row.kind !== 'item') return
+    if (!row.desc) out.noDesc.push(at)
+    if (map.qty !== undefined && parseNumber(row.qty) === null) out.noQty.push(at)
+  })
+  return out
+}
+
+function problemsIn(f: Found): string[] {
+  const say = (numbers: number[], text: string) => (numbers.length ? [`${text}: ${rowList(numbers)}.`] : [])
+  return [
+    ...say(f.lost, 'Left out of the bill of material because there is no description'),
+    ...say(f.headings, 'Looks like a heading row but was not understood'),
+    ...say(f.errors, 'Excel formula error'),
+    ...say(f.noQty, 'No readable quantity'),
+    ...say(f.noDesc, 'No description'),
+  ]
 }
 
 /** Splits spreadsheet rows into one table per heading row. */
 export function parseRows(rows: string[][]): ParsedRows {
   const headers = rows.flatMap((cells, index) => {
-    const header = readHeader(cells)
-    return header ? [{ index, ...header }] : []
+    const map = readHeader(cells)
+    return map ? [{ index, map }] : []
   })
-  const result: ParsedRows = {
-    tables: [], loose: [], recognised: headers.length > 0,
-    hasCosting: headers.some((h) => h.costing), mismatches: 0,
-  }
   const starts = headers.map((h, i) => titleAbove(rows, h.index, i ? headers[i - 1].index + 1 : 0))
+  const all = found()
+  const tables: BomTable[] = []
+  const problems: string[] = []
   headers.forEach((header, i) => {
     const next = headers[i + 1]
     const end = next ? (starts[i + 1]?.index ?? next.index) : rows.length
-    const body = rows.slice(header.index + 1, end)
-    const block = readBlock(body, header.map)
-    if (!block.rows.length) return
-    result.mismatches += block.mismatches
+    const before = all.rows.length
+    readBlock(rows.slice(header.index + 1, end), header.map, header.index + 2, all)
+    const block = all.rows.slice(before)
+    const at = `the heading in row ${header.index + 1}`
+    if (!block.length) return void problems.push(`Nothing could be read under ${at}.`)
+    if (header.map.qty === undefined) problems.push(`No Qty column under ${at}.`)
+    if (header.map.make === undefined) problems.push(`No Make column under ${at}.`)
     const title = starts[i]?.title ?? ''
-    if (!title && header.costing && result.tables.some((t) => t.title)) {
-      result.loose.push(...looseLines(rows[header.index], body, header.map))
-    } else {
-      result.tables.push(newTable({ title, rows: block.rows }))
-    }
+    if (!title && headers.length > 1) problems.push(`No panel name above ${at}.`)
+    tables.push(newTable({ title, rows: block }))
   })
-  return result
-}
-
-/**
- * Loose material below the panels. Its unit price is used only when it is the listed
- * rate or higher; a price below the listed rate is a discounted purchase cost.
- */
-function looseLines(header: string[], body: string[][], map: ColumnMap): PriceLine[] {
-  const keys = header.map(key)
-  const listed = keys.findIndex((k) => /^(mrp|rate|listprice|lp)$/.test(k))
-  const unit = keys.findIndex((k) => /^unit(price|rate)$/.test(k))
-  return body.flatMap((cells) => {
-    const parsed = readRow(cells, map)
-    if (!parsed || parsed.row.kind !== 'item') return []
-    const rate = parseNumber(cells[listed] ?? '')
-    const price = parseNumber(cells[unit] ?? '')
-    const usable = rate !== null && price !== null && rate > 0 && price > rate
-    return [newLine({
-      desc: parsed.row.desc,
-      qty: parsed.row.qty || '1',
-      unit: usable ? String(Math.round(price)) : '',
-    })]
-  })
+  // Rows above the first heading are never read, so say so if they look like material.
+  const above = rows.slice(0, starts[0]?.index ?? headers[0]?.index ?? 0)
+    .flatMap((cells, i) => (filled(cells).length >= 3 && cells.some((c) => parseNumber(c) !== null) ? [i + 1] : []))
+  if (above.length) problems.push(`Left out because it is above the first heading row: ${rowList(above)}.`)
+  return { tables, recognised: headers.length > 0, problems: [...problems, ...problemsIn(all)] }
 }
 
 /** Reads rows with columns chosen by hand. */
 export function parseWithMap(rows: string[][], map: ColumnMap): ParsedRows {
-  const block = readBlock(rows, map)
+  const block = readBlock(rows, map, 1)
   return {
     tables: block.rows.length ? [newTable({ rows: block.rows })] : [],
-    loose: [], recognised: true, hasCosting: false, mismatches: block.mismatches,
+    recognised: true, problems: problemsIn(block),
   }
 }
 
-/** Best guess for the column chooser. Prices are left for the person to assign. */
 export function guessColumns(rows: string[][]): ColumnMap {
   const width = Math.max(0, ...rows.map((r) => r.length))
   const stats = Array.from({ length: width }, (_, i) => {
@@ -199,11 +186,6 @@ export function guessColumns(rows: string[][]): ColumnMap {
   const make = after.find((s) => !s.numeric)
   if (make) map.make = make.i
   return map
-}
-
-export function toPriceLines(tables: BomTable[]): PriceLine[] {
-  return tables.flatMap((t) => t.rows.filter((r) => r.kind !== 'section')).map((r) =>
-    newLine({ desc: [r.ref, r.desc].filter(Boolean).join(', '), qty: r.qty || '1', unit: r.unit }))
 }
 
 /* ---------- Clipboard ---------- */
@@ -249,6 +231,17 @@ export function textRows(text: string): string[][] {
   }
   return rows.map((r) => r.map(clean))
 }
+
+/** A pasted price table keeps every column and row; only wholly empty ones are dropped. */
+export function trimTable(rows: string[][]): string[][] {
+  const width = Math.max(0, ...rows.map((r) => r.length))
+  const used = Array.from({ length: width }, (_, c) => c).filter((c) => rows.some((r) => clean(r[c] ?? '')))
+  return rows.map((r) => used.map((c) => clean(r[c] ?? ''))).filter((r) => r.some(Boolean))
+}
+
+/** Headings that usually belong to the costing sheet, not to the customer. */
+export const costingHeadings = (headings: string[]) =>
+  headings.filter((h) => /^(dis|disc|discount)%?$|cost|^mrp$|^listprice|^lp$|margin/.test(key(h)))
 
 export function clipboardRows(data: DataTransfer): string[][] {
   const html = data.getData('text/html')

@@ -1,70 +1,65 @@
 import type { SetBody } from '../App'
-import {
-  formatInr, grandTotal, isCombined, lineAmount, priceModeOf,
-  type Body, type BomTable, type PriceMode, type QuoteType,
-} from '../model'
-import { toPriceLines } from '../parse'
-import { Choice, Field, LineEditor, Section, Toggle } from './fields'
-import { PasteBox } from './PasteBox'
+import { isCombined, type Body, type QuoteType } from '../model'
+import { costingHeadings } from '../parse'
+import { Field, Section, Toggle } from './fields'
+import { TablePaste } from './TablePaste'
 
-const MODES: { value: PriceMode; label: string; hint: string }[] = [
-  { value: 'each', label: 'Price for each panel', hint: 'Unit price and amount on every line, then the grand total' },
-  { value: 'total', label: 'Grand total only', hint: 'Panels are listed with quantity; only the total has a price' },
-  { value: 'package', label: 'One package line', hint: 'A single line covers everything in the bill of material' },
-]
-
+/** The price table is pasted and printed as it is; nothing is calculated. */
 export function PriceSection({ type, body, setBody }: { type: QuoteType; body: Body; setBody: SetBody }) {
-  const combined = isCombined(type, body)
-  const mode = priceModeOf(type, body)
-  const total = grandTotal(type, body)
-  const editPanel = (id: string, change: Partial<BomTable>) =>
-    setBody((b) => ({ tables: b.tables.map((t) => (t.id === id ? { ...t, ...change } : t)) }))
+  const table = body.priceTable
+  const [head = [], ...rows] = table
+  const costing = costingHeadings(head)
+  const edit = (change: (table: string[][]) => string[][]) => setBody((b) => ({ priceTable: change(b.priceTable) }))
 
   return (
-    <Section id="price" title={combined ? 'Price' : 'Price bid'}>
-      {combined && <p className="hint">Prices are on the bill of material lines above.</p>}
-      {type !== 'product' && (
-        <Choice label="How prices are shown" name="price-mode" value={mode} options={MODES} onChange={(priceMode) => setBody(() => ({ priceMode }))} />
+    <Section id="price" title={isCombined(type, body) ? 'Bill of material and price' : 'Price bid'}>
+      <TablePaste hasTable={table.length > 0} onPaste={(priceTable) => setBody(() => ({ priceTable }))} />
+      {costing.length > 0 && (
+        <p className="notice error" role="alert">
+          {costing.join(', ')} looks like your costing. The customer will see every column here, so remove it with × above the column.
+        </p>
       )}
-      {!combined && mode === 'package' && (
-        <LineEditor fixed lines={[body.packageLine]} addLabel="" onChange={([packageLine]) => setBody(() => ({ packageLine }))} />
-      )}
-      {!combined && mode !== 'package' && (body.tables.length ? (
-        <div className="price-rows"><table className="grid">
-          <thead><tr><th>Panel</th><th className="c-qty">Qty</th><th className="c-price num">Unit price</th><th className="c-price num">Amount</th></tr></thead>
-          <tbody>
-            {body.tables.map((t, i) => {
-              const amount = lineAmount(t.qty, t.unit)
-              return (
-                <tr key={t.id}>
-                  <td className="readonly">{t.title || `Panel ${i + 1}`}</td>
-                  <td><input aria-label={`Quantity of panel ${i + 1}`} value={t.qty} onChange={(e) => editPanel(t.id, { qty: e.target.value })} /></td>
-                  <td><input aria-label={`Unit price of panel ${i + 1}`} className="num" inputMode="decimal" value={t.unit} onChange={(e) => editPanel(t.id, { unit: e.target.value })} /></td>
-                  <td className="num readonly">{amount === null ? '' : formatInr(amount)}</td>
+      {table.length > 0 && (
+        <>
+          <p className="hint">This prints exactly as shown. The first row is the heading.</p>
+          <div className="price-rows">
+            <table className="grid" style={{ minWidth: head.length * 100 }}>
+              <thead>
+                <tr>
+                  {head.map((_, c) => (
+                    <th key={c}>
+                      <button type="button" className="icon" aria-label={`Remove column ${c + 1}`} title="Remove column" onClick={() => edit((t) => (t[0].length > 1 ? t.map((r) => r.filter((_, i) => i !== c)) : []))}>×</button>
+                    </th>
+                  ))}
+                  <th className="c-act"><span className="sr-only">Remove row</span></th>
                 </tr>
-              )
-            })}
-          </tbody>
-        </table></div>
-      ) : <p className="hint">Panels appear here once they are in the bill of material.</p>)}
-
-      {!combined && (
-        <div className="part">
-          <h3>Other lines in the price bid</h3>
-          <LineEditor lines={body.extras} onChange={(extras) => setBody(() => ({ extras }))} addLabel="Add line" />
-        </div>
+              </thead>
+              <tbody>
+                {[head, ...rows].map((r, i) => (
+                  <tr key={i} className={i ? undefined : 'kind-section'}>
+                    {head.map((_, c) => (
+                      <td key={c}>
+                        <textarea
+                          rows={1} aria-label={`Row ${i + 1}, column ${c + 1}`} value={r[c] ?? ''}
+                          onChange={(e) => edit((t) => t.map((row, y) => (y === i ? head.map((_, x) => (x === c ? e.target.value : row[x] ?? '')) : row)))}
+                        />
+                      </td>
+                    ))}
+                    <td className="rowacts">
+                      <button type="button" className="icon" aria-label={`Remove row ${i + 1}`} title="Remove row" onClick={() => edit((t) => t.filter((_, y) => y !== i))}>×</button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <button type="button" className="quiet" onClick={() => edit((t) => [...t, t[0].map(() => '')])}>Add row</button>
+        </>
       )}
-      {!combined && mode === 'total' && (
-        <Field label="Grand total (leave empty to add up the lines above)" value={body.totalOverride} inputMode="decimal" onChange={(totalOverride) => setBody(() => ({ totalOverride }))} />
-      )}
-      <p className="total">Grand total <strong>{total === null ? 'Add the missing prices' : `₹${formatInr(total)}`}</strong></p>
 
-      <Toggle label="Add optional prices" hint="Listed below the price, outside the grand total." checked={body.optionalOn} onChange={(optionalOn) => setBody(() => ({ optionalOn }))} />
-      {body.optionalOn && (
-        <div className="part">
-          <PasteBox label="Click here and press Ctrl+V to paste optional items" prices onParsed={(p) => setBody((b) => ({ optional: [...b.optional, ...toPriceLines(p.tables)] }))} />
-          <LineEditor lines={body.optional} onChange={(optional) => setBody(() => ({ optional }))} addLabel="Add optional item" />
-        </div>
+      <Toggle label="Add a Grand Total row" hint="You type the total; it is not calculated." checked={body.grandTotalOn} onChange={(grandTotalOn) => setBody(() => ({ grandTotalOn }))} />
+      {body.grandTotalOn && (
+        <Field label="Grand total" value={body.grandTotal} onChange={(grandTotal) => setBody(() => ({ grandTotal }))} />
       )}
     </Section>
   )

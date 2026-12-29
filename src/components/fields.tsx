@@ -1,5 +1,4 @@
 import type { ReactNode } from 'react'
-import { newLine, type PriceLine, lineAmount, formatInr } from '../model'
 
 export function Section({ id, title, children }: { id?: string; title: string; children: ReactNode }) {
   return (
@@ -69,47 +68,3 @@ export function BulletField({ label, items, onChange }: { label: string; items: 
   )
 }
 
-export function LineEditor({ lines, onChange, addLabel, showPrices = true, fixed = false }: {
-  lines: PriceLine[]
-  onChange: (lines: PriceLine[]) => void
-  addLabel: string
-  showPrices?: boolean
-  /** Hides add and remove, for the single package line. */
-  fixed?: boolean
-}) {
-  const edit = (id: string, change: Partial<PriceLine>) => onChange(lines.map((l) => (l.id === id ? { ...l, ...change } : l)))
-  return (
-    <>
-      {lines.length > 0 && (
-        <div className="price-rows"><table className="grid">
-          <thead>
-            <tr>
-              <th>Description</th><th className="c-qty">Qty</th>
-              {showPrices && <><th className="c-price num">Unit price</th><th className="c-price num">Amount</th></>}
-              {!fixed && <th className="c-act"><span className="sr-only">Remove</span></th>}
-            </tr>
-          </thead>
-          <tbody>
-            {lines.map((l) => {
-              const amount = lineAmount(l.qty, l.unit)
-              return (
-                <tr key={l.id}>
-                  <td><textarea aria-label="Description" rows={1} value={l.desc} onChange={(e) => edit(l.id, { desc: e.target.value })} /></td>
-                  <td><input aria-label="Quantity" value={l.qty} onChange={(e) => edit(l.id, { qty: e.target.value })} /></td>
-                  {showPrices && (
-                    <>
-                      <td><input aria-label="Unit price" className="num" inputMode="decimal" value={l.unit} onChange={(e) => edit(l.id, { unit: e.target.value })} /></td>
-                      <td className="num readonly">{amount === null ? '' : formatInr(amount)}</td>
-                    </>
-                  )}
-                  {!fixed && <td><button type="button" className="icon" aria-label={`Remove ${l.desc || 'line'}`} onClick={() => onChange(lines.filter((x) => x.id !== l.id))}>×</button></td>}
-                </tr>
-              )
-            })}
-          </tbody>
-        </table></div>
-      )}
-      {!fixed && <button type="button" className="quiet" onClick={() => onChange([...lines, newLine()])}>{addLabel}</button>}
-    </>
-  )
-}
