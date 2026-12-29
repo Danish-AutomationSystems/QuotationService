@@ -1,0 +1,37 @@
+# Quotation maker
+
+Web tool for making Automation Systems quotations and downloading them as Word or PDF.
+
+Three types: product supply, panels, and panels with automation. Wording and styling follow the 2026 quotation templates.
+
+## Run locally
+
+    npm install
+    npm run dev
+
+Open http://localhost:5173. Other commands: `npm test`, `npm run build`.
+
+## How it works
+
+Everything runs in the browser. There is no backend and no database.
+
+- The current quotation is saved in the browser (IndexedDB) after every change, so it is still there after closing the tab. It stays on that device and browser only.
+- A costing workbook is read in the browser and never uploaded or stored. Rates, discounts and costs are not imported.
+- Selling prices are filled only from a summary sheet where cost plus margin reproduces the selling price for every panel. If the summary is linked to a different working sheet, prices are left empty.
+
+| File | Purpose |
+| --- | --- |
+| `src/model.ts` | Data types, amounts, list of blanks still to fill |
+| `src/defaults.ts` | Default wording for each quotation type |
+| `src/parse.ts` | Pasted tables and costing rows to bill of material |
+| `src/workbook.ts` | Excel files and selling prices |
+| `src/document.ts` | The document itself, shared by preview, Word and PDF |
+| `src/exportDocx.ts`, `src/exportPdf.ts` | Word and PDF writers |
+
+## Branches
+
+Development happens on `dev`.
+
+Never commit costing sheets, customer quotations or meeting notes. `.gitignore` blocks the usual file types.
+
+Fonts: Carlito, under the SIL Open Font License (`public/fonts/OFL.txt`).
