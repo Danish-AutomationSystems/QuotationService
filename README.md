@@ -17,7 +17,7 @@ Everything runs in the browser. There is no backend and no database.
 
 - The current quotation is saved in the browser (IndexedDB) after every change, so it is still there after closing the tab. It stays on that device and browser only.
 - A costing workbook is read in the browser and never uploaded or stored. Rates, discounts and costs are not imported.
-- Exported Word and PDF files carry the quotation data, limited to what they print, so **Open quote** can load them for a revision or a new customer. **Save copy** writes a file with every price; keep it inside the company.
+- Exported Word and PDF files carry the quotation data, limited to what they print, so **Import quote** can load them for a revision or a new customer. **Save copy** writes a file with every price; keep it inside the company.
 - Selling prices are filled only from a summary sheet where cost plus margin reproduces the selling price for every panel. If the summary is linked to a different working sheet, prices are left empty.
 
 | File | Purpose |

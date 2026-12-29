@@ -181,7 +181,7 @@ export default function App({ saved }: { saved: Quote | null }) {
         <div className="actions">
           <button type="button" className="quiet" onClick={startNew}>New quotation</button>
           <label className="filebutton" title="Open a Word, PDF or saved copy made by this app">
-            Open quote
+            Import quote
             <input type="file" accept=".asquote,.docx,.pdf" onChange={(e) => { void openFile(e.target.files?.[0]); e.target.value = '' }} />
           </label>
           <button type="button" className="quiet" onClick={saveCopy}>Save copy</button>
