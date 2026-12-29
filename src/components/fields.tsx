@@ -81,7 +81,7 @@ export function LineEditor({ lines, onChange, addLabel, showPrices = true, fixed
   return (
     <>
       {lines.length > 0 && (
-        <table className="grid">
+        <div className="price-rows"><table className="grid">
           <thead>
             <tr>
               <th>Description</th><th className="c-qty">Qty</th>
@@ -107,7 +107,7 @@ export function LineEditor({ lines, onChange, addLabel, showPrices = true, fixed
               )
             })}
           </tbody>
-        </table>
+        </table></div>
       )}
       {!fixed && <button type="button" className="quiet" onClick={() => onChange([...lines, newLine()])}>{addLabel}</button>}
     </>

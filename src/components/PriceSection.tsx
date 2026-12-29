@@ -30,7 +30,7 @@ export function PriceSection({ type, body, setBody }: { type: QuoteType; body: B
         <LineEditor fixed lines={[body.packageLine]} addLabel="" onChange={([packageLine]) => setBody(() => ({ packageLine }))} />
       )}
       {!combined && mode !== 'package' && (body.tables.length ? (
-        <table className="grid">
+        <div className="price-rows"><table className="grid">
           <thead><tr><th>Panel</th><th className="c-qty">Qty</th><th className="c-price num">Unit price</th><th className="c-price num">Amount</th></tr></thead>
           <tbody>
             {body.tables.map((t, i) => {
@@ -45,7 +45,7 @@ export function PriceSection({ type, body, setBody }: { type: QuoteType; body: B
               )
             })}
           </tbody>
-        </table>
+        </table></div>
       ) : <p className="hint">Panels appear here once they are in the bill of material.</p>)}
 
       {!combined && (
