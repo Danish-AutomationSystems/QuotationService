@@ -1,4 +1,4 @@
-export type QuoteType = 'product' | 'panels' | 'automation'
+export type QuoteType = 'product' | 'panels'
 export type RowKind = 'section' | 'group' | 'item'
 
 export interface BomRow {
@@ -59,6 +59,8 @@ export interface Body {
   title: string
   subtitle: string
   subject: string
+  /** Panel quotations only: industrial automation wording and the requirement and solution section. */
+  automation: boolean
   bomIntro: string
   tables: BomTable[]
   showRef: boolean
@@ -101,8 +103,7 @@ export interface Quote {
 
 export const TYPE_LABELS: Record<QuoteType, string> = {
   product: 'Product supply',
-  panels: 'Panels',
-  automation: 'Panels with automation',
+  panels: 'Panels & automation',
 }
 
 export const PAYMENT_OPTIONS = [

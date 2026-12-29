@@ -31,10 +31,12 @@ describe('document', () => {
       '4.  Commercial Terms & Conditions (Annexure III)',
     ])
     expect(headings(buildDocument(quote('product', { combined: true })))[2]).toBe('3.  Commercial Terms & Conditions (Annexure II)')
-    const q = quote('automation', { solutionOn: true })
+    const q = quote('panels', { automation: true, solutionOn: true })
     expect(headings(buildDocument(q))[1]).toBe('2.  Bill of Material (Annexure I)')
-    q.bodies.automation.solution.requirement.text = 'Automate the line'
+    q.bodies.panels.solution.requirement.text = 'Automate the line'
     expect(headings(buildDocument(q))[1]).toBe('2.  Your Requirement & Our Solution')
+    q.bodies.panels.automation = false
+    expect(headings(buildDocument(q))[1]).toBe('2.  Bill of Material (Annexure I)')
   })
 
   it('shows each panel price with extra lines', () => {
@@ -72,7 +74,7 @@ describe('document', () => {
   })
 
   it('is signed by the managing director', () => {
-    for (const type of ['product', 'panels', 'automation'] as const) {
+    for (const type of ['product', 'panels'] as const) {
       expect(JSON.stringify(buildDocument(quote(type)))).toContain('Ajay Neb')
     }
   })

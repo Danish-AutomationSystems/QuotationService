@@ -2,8 +2,10 @@ import {
   AlignmentType, BorderStyle, Document, Footer, Header, HeadingLevel, ImageRun, LevelFormat, Packer,
   PageBreak, PageNumber, Paragraph, ShadingType, Table, TableCell, TableRow, TextRun, VerticalAlign, WidthType,
 } from 'docx'
+import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate'
 import { COLORS, PAGE_WIDTH, SIGNATORY, type Align, type Block, type Run } from './document'
 import { fitPicture } from './pictures'
+import { DOCX_NAMESPACE, toBase64 } from './quoteFile'
 
 const LINE = { line: 276 }
 const ALIGN = { left: AlignmentType.LEFT, center: AlignmentType.CENTER, right: AlignmentType.RIGHT }
@@ -113,7 +115,29 @@ const fetchImage = async (path: string) => {
   return response.arrayBuffer()
 }
 
-export async function exportDocx(blocks: Block[], title: string): Promise<Blob> {
+const OOXML = 'http://schemas.openxmlformats.org/officeDocument/2006'
+
+/** Adds the data as a custom XML part, which Word keeps when the document is saved again. */
+async function embed(docx: Blob, data: string): Promise<Blob> {
+  const files = unzipSync(new Uint8Array(await docx.arrayBuffer()))
+  let n = 1
+  while (files[`customXml/item${n}.xml`]) n++
+  const add = (name: string, xml: string) => {
+    files[name] = strToU8(`<?xml version="1.0" encoding="UTF-8" standalone="no"?>${xml}`)
+  }
+  const append = (name: string, end: string, entry: string) => {
+    files[name] = strToU8(strFromU8(files[name]).replace(end, () => entry + end))
+  }
+  add(`customXml/item${n}.xml`, `<quote xmlns="${DOCX_NAMESPACE}">${toBase64(data)}</quote>`)
+  add(`customXml/itemProps${n}.xml`, `<ds:datastoreItem ds:itemID="{${crypto.randomUUID().toUpperCase()}}" xmlns:ds="${OOXML}/customXml"><ds:schemaRefs><ds:schemaRef ds:uri="${DOCX_NAMESPACE}"/></ds:schemaRefs></ds:datastoreItem>`)
+  add(`customXml/_rels/item${n}.xml.rels`, `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${OOXML}/relationships/customXmlProps" Target="itemProps${n}.xml"/></Relationships>`)
+  append('word/_rels/document.xml.rels', '</Relationships>', `<Relationship Id="rIdQuoteData" Type="${OOXML}/relationships/customXml" Target="../customXml/item${n}.xml"/>`)
+  // The part itself is covered by the default content type for .xml.
+  append('[Content_Types].xml', '</Types>', `<Override PartName="/customXml/itemProps${n}.xml" ContentType="application/vnd.openxmlformats-officedocument.customXmlProperties+xml"/>`)
+  return new Blob([zipSync(files) as Uint8Array<ArrayBuffer>], { type: docx.type })
+}
+
+export async function exportDocx(blocks: Block[], title: string, data?: string): Promise<Blob> {
   const [logo, mark] = await Promise.all([fetchImage('/logo.png'), fetchImage('/mark.png')])
   const font = 'Calibri'
   const doc = new Document({
@@ -159,5 +183,6 @@ export async function exportDocx(blocks: Block[], title: string): Promise<Blob> 
       children: blocks.map((b) => render(b, logo)),
     }],
   })
-  return Packer.toBlob(doc)
+  const docx = await Packer.toBlob(doc)
+  return data ? embed(docx, data) : docx
 }

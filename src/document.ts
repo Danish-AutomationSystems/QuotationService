@@ -227,7 +227,7 @@ export function buildDocument(quote: Quote): Block[] {
     { type: 'facts', widths: [2600, 7038], shaded: true, rows: ABOUT.facts },
   ]
 
-  if (type === 'automation' && body.solutionOn) {
+  if (type === 'panels' && body.automation && body.solutionOn) {
     const parts = SOLUTION_PARTS.filter(([k]) => body.solution[k].text.trim() || body.solution[k].pictures.length)
     if (parts.length) {
       blocks.push(heading('Your Requirement & Our Solution'))

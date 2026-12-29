@@ -185,8 +185,8 @@ textarea.pastebox:focus { border-color: var(--green); background: var(--tint); }
   .term { grid-template-columns: 1fr auto; }
   .term > div { grid-column: 1 / -1; order: 3; }
   .panel-head { flex-wrap: wrap; }
-  .actions { width: 100%; flex-wrap: nowrap; gap: 6px; }
-  .actions button { flex: auto; padding: 7px 4px; font-size: 14px; }
+  .actions { width: 100%; gap: 6px; }
+  .actions button, .actions .filebutton { flex: auto; text-align: center; padding: 7px 4px; font-size: 14px; }
   .price-rows .grid { min-width: 0; font-size: 14px; }
   .price-rows .grid:has(.c-act) { min-width: 380px; }
   .price-rows .c-qty { width: 40px; }

@@ -1,6 +1,7 @@
 import type { Content, TableCell, TDocumentDefinitions } from 'pdfmake/interfaces'
 import { COLORS, SIGNATORY, type Align, type Block, type Run } from './document'
 import { fitPicture } from './pictures'
+import { toBase64 } from './quoteFile'
 
 const pt = (twips: number) => twips / 20
 const hex = (color: string) => `#${color}`
@@ -126,7 +127,7 @@ async function toDataUrl(path: string): Promise<string> {
   })
 }
 
-export async function exportPdf(blocks: Block[], title: string): Promise<Blob> {
+export async function exportPdf(blocks: Block[], title: string, data?: string): Promise<Blob> {
   const [module, logo, mark] = await Promise.all([
     import('pdfmake/build/pdfmake'), toDataUrl('/logo.png'), toDataUrl('/mark.png'),
   ])
@@ -137,5 +138,13 @@ export async function exportPdf(blocks: Block[], title: string): Promise<Blob> {
       italics: absolute('/fonts/Carlito-Italic.ttf'), bolditalics: absolute('/fonts/Carlito-BoldItalic.ttf'),
     },
   })
-  return pdfMake.createPdf(pdfDefinition(blocks, title, { logo, mark })).getBlob()
+  const definition = pdfDefinition(blocks, title, { logo, mark })
+  // Hidden: kept in the file for reopening the quotation, but not listed as an attachment.
+  if (data) {
+    definition.files = {
+      // The typings leave out `hidden`, which pdfkit reads.
+      quote: { src: `data:application/octet-stream;base64,${toBase64(data)}`, name: 'quotation.asquote', hidden: true } as { src: string },
+    }
+  }
+  return pdfMake.createPdf(definition).getBlob()
 }
